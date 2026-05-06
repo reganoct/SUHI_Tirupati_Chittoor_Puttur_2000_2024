@@ -1,0 +1,3 @@
+system:index,Bias_degC,MAE_degC,RMSE_degC,benchmark_R,city,note,pearson_R,type,.geo
+0,4.093998609098493,4.165876153640597,4.4300080056265205,0.873-0.896 (Varanasi India 2025),Puttur,MODIS MOD11A1 QC-masked daytime LST April-June 2024,0.8565218048261053,LST_Validation_Landsat_vs_MODIS,"{""type"":""MultiPoint"",""coordinates"":[]}"
+1,,,,,Puttur,Index cross-sensor check only — NOT LST validation,0.862448244296418,NDVI_CrossSensor_Landsat_vs_S2,"{""type"":""MultiPoint"",""coordinates"":[]}"

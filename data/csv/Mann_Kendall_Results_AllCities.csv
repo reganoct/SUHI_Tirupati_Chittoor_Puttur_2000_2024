@@ -1,0 +1,13 @@
+city,variable,MK_tau,MK_pvalue,significant,trend_direction,sens_slope,sens_intercept,n_years
+Chittoor,LST,-0.1867,0.199,No,no trend,-0.248469,46.356,25
+Chittoor,NDVI,0.3667,0.0109,Yes,increasing,0.002283,0.1397,25
+Chittoor,NDBI,-0.3533,0.0142,Yes,decreasing,-0.00183,0.0337,25
+Chittoor,NDWI,-0.3533,0.0142,Yes,decreasing,-0.001468,-0.1719,25
+Puttur,LST,-0.1733,0.2336,No,no trend,-0.150574,43.9139,25
+Puttur,NDVI,0.46,0.0014,Yes,increasing,0.002761,0.1579,25
+Puttur,NDBI,-0.4467,0.0019,Yes,decreasing,-0.002105,0.0219,25
+Puttur,NDWI,-0.36,0.0125,Yes,decreasing,-0.001462,-0.1953,25
+Tirupati,LST,-0.1733,0.2336,No,no trend,-0.090271,43.785,25
+Tirupati,NDVI,0.3333,0.0208,Yes,increasing,0.001955,0.1531,25
+Tirupati,NDBI,-0.3267,0.0235,Yes,decreasing,-0.001787,0.0221,25
+Tirupati,NDWI,-0.32,0.0265,Yes,decreasing,-0.001359,-0.1827,25

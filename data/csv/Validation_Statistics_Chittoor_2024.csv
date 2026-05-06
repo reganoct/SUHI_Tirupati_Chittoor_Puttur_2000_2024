@@ -1,0 +1,3 @@
+system:index,Bias_degC,MAE_degC,RMSE_degC,benchmark_R,city,landsat_cloud_filter,modis_qc_filter,note,pearson_R,type,.geo
+0,1.3601420340062453,1.8347378787946373,2.2818883200251237,0.873-0.896 Varanasi India 2025,Chittoor,30% scene-level [filter 1],QC bits 0-1 = 00 good quality [filter 2],MAE > 2.5 expected — 30m vs 1km scale mismatch,0.5963032838722118,LST_Validation_Landsat_vs_MODIS,"{""type"":""MultiPoint"",""coordinates"":[]}"
+1,,,,,Chittoor,,,Index cross-sensor check only — NOT LST validation,0.8450088185747333,NDVI_CrossSensor_Landsat_vs_S2,"{""type"":""MultiPoint"",""coordinates"":[]}"

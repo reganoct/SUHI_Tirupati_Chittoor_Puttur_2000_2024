@@ -1,0 +1,3 @@
+system:index,Bias_degC,MAE_degC,RMSE_degC,benchmark_R,city,note,pearson_R,type,.geo
+0,2.9971131375798,2.9988878405994157,3.242195184987387,0.873-0.896 (Varanasi India 2025),Tirupati,MODIS MOD11A1 QC-masked daytime LST April-June 2024,0.9020906821348764,LST_Validation_Landsat_vs_MODIS,"{""type"":""MultiPoint"",""coordinates"":[]}"
+1,,,,,Tirupati,Index cross-sensor check only — NOT LST validation,0.8617031687552505,NDVI_CrossSensor_Landsat_vs_S2,"{""type"":""MultiPoint"",""coordinates"":[]}"
