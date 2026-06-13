@@ -259,7 +259,7 @@ When using this repository, scripts, or derived data, please cite:
 
 ## 13. Contact and Support
 
-For methodological questions, data access requests, or reproduction issues, contact the corresponding author at [email]. Issues related to code execution may be reported via the GitHub Issues tab upon public release.
+For methodological questions, data access requests, or reproduction issues, contact the corresponding author at reganoct@gmail.com. Issues related to code execution may be reported via the GitHub Issues tab upon public release.
 
 *Repository last updated:* June 2026
 *Manuscript submission status:* In preparation
