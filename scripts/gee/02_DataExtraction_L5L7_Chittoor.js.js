@@ -1,116 +1,82 @@
-// =====================================================================
-// SCRIPT 1-B FINAL v2: L5/L7 ERA  2000–2012  —  CHITTOOR ONLY
-// =====================================================================
-// CHANGES FROM v1:
-//   1. CLOUD_COVER threshold relaxed  30 → 50
-//   2. sceneCount threshold relaxed   >=2 → >=1
-//   3. numPixels increased            1000 → 3000
-//   4. Year coverage diagnostic added
-// =====================================================================
+// ============================================================
+// 02_DataExtraction_L5L7_Chittoor.js
+// Surface UHI Study — Tirupati–Chittoor–Puttur Corridor
+// ============================================================
+// Sensor era : Landsat 5 TM + Landsat 7 ETM+ (2000–2012)
+// City        : Chittoor
+// Season      : April 1 – June 30 (pre-monsoon)
+// Cloud filter: CLOUD_COVER <= 20%
+// Composite   : Annual median reducer
+//
+// CORRECTIONS APPLIED (vs. previous version):
+//   1. MNDWI (Xu 2006) replaces McFeeters (1996) NDWI
+//   2. All spectral indices from RAW unscaled bands
+//   3. Server-side mapping; numPixels:3000, seed:42
+//
+// Output: SUHI_Chittoor_L5L7_2000_2012_MNDWI.csv
+//
+// Band mapping — L5/L7:
+//   Thermal : ST_B6  | NIR : SR_B4  | Red : SR_B3
+//   SWIR1   : SR_B5  | Green : SR_B2
+// ============================================================
 
-// ── ROI — CHITTOOR ONLY ──────────────────────────────────────────────
-// var tirupati = ee.Geometry.Rectangle([79.3727, 13.5836, 79.4657, 13.6740]);
-var chittoor = ee.Geometry.Rectangle([79.0538, 13.1720, 79.1468, 13.2624]);
-// var puttur   = ee.Geometry.Rectangle([79.5012, 13.3976, 79.5942, 13.4880]);
+var CITY_NAME = 'Chittoor';
+var ROI = ee.Geometry.Rectangle([79.0538, 13.1720, 79.1468, 13.2624]);
+var START_YEAR = 2000;
+var END_YEAR   = 2012;
 
-var cityCollection = ee.FeatureCollection([
-  // ee.Feature(tirupati, {name: 'Tirupati'}),
-  ee.Feature(chittoor, {name: 'Chittoor'}),
-  // ee.Feature(puttur,   {name: 'Puttur'})
-]);
+var THERMAL_B = 'ST_B6';
+var NIR_B     = 'SR_B4';
+var RED_B     = 'SR_B3';
+var SWIR1_B   = 'SR_B5';
+var GREEN_B   = 'SR_B2';
 
-// ── YEARS ─────────────────────────────────────────────────────────────
-var years = ee.List.sequence(2000, 2012);
+var L5 = ee.ImageCollection('LANDSAT/LT05/C02/T1_L2');
+var L7 = ee.ImageCollection('LANDSAT/LE07/C02/T1_L2');
+var L5L7 = L5.merge(L7);
 
-// ── SENSOR COLLECTION — L5 + L7 ──────────────────────────────────────
-var sensorCollection = ee.ImageCollection('LANDSAT/LT05/C02/T1_L2')
-  .merge(ee.ImageCollection('LANDSAT/LE07/C02/T1_L2'));
+function computeIndices(median) {
+  var lst = median.select(THERMAL_B)
+    .multiply(0.00341802).add(149).subtract(273.15)
+    .rename('LST');
+  var ndvi  = median.normalizedDifference([NIR_B, RED_B]).rename('NDVI');
+  var ndbi  = median.normalizedDifference([SWIR1_B, NIR_B]).rename('NDBI');
+  var mndwi = median.normalizedDifference([GREEN_B, SWIR1_B]).rename('NDWI');
+  var mask  = lst.gte(20).and(lst.lte(60));
+  return ee.Image([lst, ndvi, ndbi, mndwi]).updateMask(mask);
+}
 
-// ── BANDS: L5/L7 ─────────────────────────────────────────────────────
-var SRC_BANDS = ['SR_B1','SR_B2','SR_B3','SR_B4','SR_B5','ST_B6'];
-var STD_NAMES = ['blue', 'green','red',  'nir',  'swir1','thermal'];
+var years = ee.List.sequence(START_YEAR, END_YEAR);
 
-// ── YEAR MAP ──────────────────────────────────────────────────────────
-var allFeatures = years.map(function(y) {
-  y = ee.Number(y);
-  var start = ee.Date.fromYMD(y, 4, 1);
-  var end   = ee.Date.fromYMD(y, 6, 30);
-
-  var cityFeatures = cityCollection.map(function(cityFeat) {
-    var cityName = cityFeat.get('name');
-    var geom     = cityFeat.geometry();
-
-    var filtered = sensorCollection
-      .filterBounds(geom)
-      .filterDate(start, end)
-      .filter(ee.Filter.lt('CLOUD_COVER', 50));          // ← CHANGED: was 30
-
-    var sceneCount = filtered.size();
-
-    var standardised = filtered.map(function(img) {
-      return img.select(SRC_BANDS, STD_NAMES);
-    });
-
-    var composite = standardised.median().clip(geom);
-
-    var lst  = composite.select('thermal').multiply(0.00341802).add(149).subtract(273.15).rename('LST');
-    var ndvi = composite.normalizedDifference(['nir',  'red'  ]).rename('NDVI');
-    var ndbi = composite.normalizedDifference(['swir1','nir'  ]).rename('NDBI');
-    var ndwi = composite.normalizedDifference(['green','nir'  ]).rename('NDWI');
-
-    var validMask   = lst.gte(20).and(lst.lte(60));
-    var validPixels = validMask.reduceRegion({
-      reducer: ee.Reducer.sum(), geometry: geom, scale: 30, maxPixels: 1e9
-    }).get('LST');
-
-    var stack   = lst.addBands([ndvi, ndbi, ndwi]).updateMask(validMask);
-    var samples = stack.sample({ region: geom, scale: 30, numPixels: 3000, seed: 42, geometries: false }); // ← CHANGED: was 1000
-    var tagged  = samples.map(function(f) {
-      return f.set({
-        year:        y,
-        city:        cityName,
-        validPixels: validPixels,
-        sceneCount:  sceneCount,
-        sensorGen:   'L5_L7'
-      });
-    });
-    var clean = tagged.filter(ee.Filter.notNull(['LST']));
-
-    return ee.FeatureCollection(ee.Algorithms.If(
-      sceneCount.gte(1),                                 // ← CHANGED: was gte(2)
-      clean,
-      ee.FeatureCollection([])
-    ));
+var yearlyResults = years.map(function(yr) {
+  yr = ee.Number(yr);
+  var annual = L5L7
+    .filterBounds(ROI)
+    .filter(ee.Filter.calendarRange(yr, yr, 'year'))
+    .filter(ee.Filter.calendarRange(4, 6, 'month'))
+    .filter(ee.Filter.lt('CLOUD_COVER', 20));
+  var sceneCount = annual.size();
+  var indexed = computeIndices(annual.median().clip(ROI));
+  var samples = indexed.sample({
+    region: ROI, scale: 30, geometries: false,
+    numPixels: 3000, seed: 42
   });
-
-  return cityFeatures.flatten();
+  return samples.map(function(f) {
+    return f.set({ city: CITY_NAME, year: yr,
+                   sensorGen: 'L5_L7', sceneCount: sceneCount });
+  });
 });
 
-// ── CORRECT FLATTEN ───────────────────────────────────────────────────
-var masterCollection = ee.FeatureCollection(allFeatures).flatten();
+var allData = ee.FeatureCollection(yearlyResults).flatten();
 
-var qualityCollection = masterCollection
-  .filter(ee.Filter.notNull(['LST']))
-  .filter(ee.Filter.gte('validPixels', 50));
+print('=== 02_DataExtraction_L5L7_Chittoor ===');
+print('Total rows:', allData.size());
+print('Expected: ~36,134');
 
-// ── DIAGNOSTICS ───────────────────────────────────────────────────────
-print('=== SCRIPT 1-B v2: L5/L7 2000-2012 — Chittoor ===');
-print('Total rows (expect ~28,000–39,000):', qualityCollection.size());
-print('First feature:', qualityCollection.first());
-
-print('--- YEAR COVERAGE (must show 2000–2012, all 13 years) ---');
-print('Years covered:', qualityCollection.aggregate_array('year').distinct().sort());
-print('Rows per year:', qualityCollection.reduceColumns({
-  reducer:   ee.Reducer.frequencyHistogram(),
-  selectors: ['year']
-}).get('histogram'));
-
-// ── EXPORT ────────────────────────────────────────────────────────────
 Export.table.toDrive({
-  collection:  qualityCollection,
-  description: 'SUHI_Chittoor_L5L7_2000_2012',
+  collection:  allData,
+  description: 'SUHI_Chittoor_L5L7_2000_2012_MNDWI',
   folder:      'Surface_UHI',
   fileFormat:  'CSV'
 });
-print('Tasks tab → RUN → SUHI_Chittoor_L5L7_2000_2012');
-print('⚠️  Confirm all 13 years present above BEFORE clicking RUN');
+print('Export task created: SUHI_Chittoor_L5L7_2000_2012_MNDWI.csv');

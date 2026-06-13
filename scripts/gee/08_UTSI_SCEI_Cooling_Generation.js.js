@@ -1,300 +1,238 @@
-// =====================================================================
-// SCRIPT 2 FINAL: UTSI + SCEI + LST COOLING  —  ONE CITY AT A TIME
-// =====================================================================
-// OUTPUTS (6 GeoTIFFs per city — saved to Surface_UHI folder):
-//   LST_Current_[City].tif         — 2024 Land Surface Temperature
-//   UTSI_Current_[City].tif        — 2024 Urban Thermal Stress Index
-//   UTSI_Baseline_[City].tif       — 2013–2022 baseline UTSI
-//   UTSI_Change_[City].tif         — Current minus Baseline (trend direction)
-//   SCEI_[City].tif                — Spatial Cooling Efficiency Index
-//   LST_Cooling_[City].tif         — Physical LST cooling potential (°C)
+// ============================================================
+// 08_UTSI_SCEI_Cooling_Generation.js
+// Surface UHI Study — Tirupati–Chittoor–Puttur Corridor
+// ============================================================
+// Generates per-city GeoTIFF outputs:
+//   LST_Current_[City].tif        — April-June 2024 LST
+//   LST_Cooling_[City].tif        — +20% NDVI cooling potential
+//   UTSI_Current_[City].tif       — 2024 UTSI composite
+//   UTSI_Baseline_[City].tif      — 2013-2022 L8/L9 baseline
+//   UTSI_Change_[City].tif        — current minus baseline
+//   SCEI_[City].tif               — spatial cooling efficiency
 //
-// HOW TO RUN:
-//   Change the 3 lines in the CONFIG block below, then click RUN.
-//   Run once per city (3 runs total).
-//   Click RUN on all 6 export tasks in Tasks tab after each run.
-// =====================================================================
+// CORRECTIONS APPLIED (vs. previous version):
+//   1. MNDWI (Xu 2006) replaces McFeeters (1996) NDWI
+//      L8/L9: normalizedDifference(['SR_B3','SR_B6'])
+//   2. All spectral indices from RAW unscaled bands
+//   3. PCA weights updated from pooled 12-year L8/L9 sample
+//      (100,679 pixels, 2013-2024) rather than single-year
+//   4. No Object.assign — explicit export parameters
+//
+// CONFIRMED PCA WEIGHTS (Script 03_PCA_Weights.py):
+//   w_LST  = 0.303   w_NDBI = 0.322
+//   w_NDVI = 0.241   w_MNDWI = 0.135
+//   PC1 explains 59.8% variance (city range 59.6-62.0%)
+//
+// CONFIRMED BETA VALUES (OLS regression, elevation-masked):
+//   Tirupati: -10.69 degC/NDVI unit
+//   Chittoor: -11.39 degC/NDVI unit
+//   Puttur  :  -9.34 degC/NDVI unit
+//
+// CONFIG: Change CITY_NAME and ROI between runs.
+// ============================================================
 
-// ── CONFIG — change these 3 lines only ───────────────────────────────
-var selectedCity = 'Tirupati';   // 'Tirupati' | 'Chittoor' | 'Puttur'
-var roi = ee.Geometry.Rectangle([79.3727, 13.5836, 79.4657, 13.6740]);
+// ── CONFIG ───────────────────────────────────────────────────
+var CITY_NAME = 'Tirupati';
+var ROI = ee.Geometry.Rectangle([79.3727, 13.5836, 79.4657, 13.6740]);
 
-// // Run 2 — Chittoor
-// var selectedCity = 'Chittoor';
-// var roi = ee.Geometry.Rectangle([79.0538, 13.1720, 79.1468, 13.2624]);
+// Chittoor: ee.Geometry.Rectangle([79.0538, 13.1720, 79.1468, 13.2624])
+// Puttur  : ee.Geometry.Rectangle([79.5012, 13.3976, 79.5942, 13.4880])
 
-// // Run 3 — Puttur
-// var selectedCity = 'Puttur';
-// var roi = ee.Geometry.Rectangle([79.5012, 13.3976, 79.5942, 13.4880]);
+// ── CONFIRMED VALUES — DO NOT CHANGE ─────────────────────────
+var W_LST  = 0.303;
+var W_NDBI = 0.322;
+var W_NDVI = 0.241;
+var W_NDWI = 0.135;
 
+var BETA = { Tirupati: -10.69, Chittoor: -11.39, Puttur: -9.34 };
+var beta = BETA[CITY_NAME];
 
-var studyYear = 2024;   // current year composite — do not change
-// ─────────────────────────────────────────────────────────────────────
+print('City:', CITY_NAME);
+print('Beta (degC/NDVI unit):', beta);
+print('UTSI weights: LST=' + W_LST + ' NDBI=' + W_NDBI +
+      ' NDVI=' + W_NDVI + ' MNDWI=' + W_NDWI);
 
-print('=== SCRIPT 2: ' + selectedCity + ' ===');
+// ── COLLECTION ───────────────────────────────────────────────
+var L8L9 = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
+  .merge(ee.ImageCollection('LANDSAT/LC09/C02/T1_L2'));
 
-// ── STEP 1: CURRENT COMPOSITE (2024 April–June) ───────────────────────
-var currentComposite = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
-  .merge(ee.ImageCollection('LANDSAT/LC09/C02/T1_L2'))
-  .filterBounds(roi)
-  .filterDate(studyYear + '-04-01', studyYear + '-06-30')
-  .filter(ee.Filter.lt('CLOUD_COVER', 20))
-  .median()
-  .clip(roi);
+// ── COMPOSITE FUNCTION ────────────────────────────────────────
+// All spectral indices from RAW unscaled bands.
+// Only LST uses the C2L2 thermal scale factor.
+function makeComposite(collection, roi) {
+  var median = collection.median().clip(roi);
 
-var sceneCount = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
-  .merge(ee.ImageCollection('LANDSAT/LC09/C02/T1_L2'))
-  .filterBounds(roi)
-  .filterDate(studyYear + '-04-01', studyYear + '-06-30')
-  // .filter(ee.Filter.lt('CLOUD_COVER', 20))
-  // Change to — stricter filter gives cleaner composite for regression
-.filter(ee.Filter.lt('CLOUD_COVER', 15))
-  .size();
-print('2024 scene count:', sceneCount);
+  // LST in degrees Celsius
+  var lst = median.select('ST_B10')
+    .multiply(0.00341802).add(149).subtract(273.15)
+    .rename('LST');
 
-// ── STEP 2: BASELINE COMPOSITE (2013–2022 April–June median) ─────────
-// L8/L9 only — sensor-consistent baseline eliminates cross-sensor bias
-var baselineComposite = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
-  .merge(ee.ImageCollection('LANDSAT/LC09/C02/T1_L2'))
-  .filterBounds(roi)
-  .filterDate('2013-04-01', '2022-06-30')
-  .filter(ee.Filter.lt('CLOUD_COVER', 20))
-  .filter(ee.Filter.calendarRange(4, 6, 'month'))
-  .median()
-  .clip(roi);
+  // NDVI: (NIR - Red) / (NIR + Red)
+  var ndvi = median.normalizedDifference(['SR_B5', 'SR_B4'])
+    .rename('NDVI');
 
-// ── STEP 3: COMPUTE INDICES — CURRENT ────────────────────────────────
-var lst  = currentComposite.select('ST_B10')
-             .multiply(0.00341802).add(149).subtract(273.15)
-             .rename('LST');
+  // NDBI: (SWIR1 - NIR) / (SWIR1 + NIR)
+  var ndbi = median.normalizedDifference(['SR_B6', 'SR_B5'])
+    .rename('NDBI');
 
-var ndvi = currentComposite.normalizedDifference(['SR_B5', 'SR_B4']).rename('NDVI');
-var ndbi = currentComposite.normalizedDifference(['SR_B6', 'SR_B5']).rename('NDBI');
-var ndwi = currentComposite.normalizedDifference(['SR_B3', 'SR_B5']).rename('NDWI');
+  // MNDWI: Xu (2006) — (Green - SWIR1) / (Green + SWIR1)
+  // L8/L9: Green = SR_B3, SWIR1 = SR_B6
+  // Independent of NDBI — verified: MNDWI + NDBI is NOT zero
+  var mndwi = median.normalizedDifference(['SR_B3', 'SR_B6'])
+    .rename('NDWI');
 
-// ── STEP 4: COMPUTE INDICES — BASELINE ───────────────────────────────
-var lst_base  = baselineComposite.select('ST_B10')
-                  .multiply(0.00341802).add(149).subtract(273.15)
-                  .rename('LST');
-var ndvi_base = baselineComposite.normalizedDifference(['SR_B5', 'SR_B4']).rename('NDVI');
-var ndbi_base = baselineComposite.normalizedDifference(['SR_B6', 'SR_B5']).rename('NDBI');
-var ndwi_base = baselineComposite.normalizedDifference(['SR_B3', 'SR_B5']).rename('NDWI');
-
-// ── STEP 5: MIN-MAX NORMALISATION ────────────────────────────────────
-// Scales all inputs to [0,1] so LST (30–50°C range) does not dominate
-// NDVI/NDBI (−1 to +1 range) in the UTSI weighted sum.
-function normalise(image, bandName) {
-  var stats = image.select(bandName).reduceRegion({
-    reducer: ee.Reducer.minMax(), geometry: roi, scale: 30, maxPixels: 1e9
-  });
-  var mn    = ee.Number(stats.get(bandName + '_min'));
-  var mx    = ee.Number(stats.get(bandName + '_max'));
-  var range = mx.subtract(mn);
-  return image.select(bandName)
-    .subtract(mn)
-    .divide(range.max(0.0001))
-    .rename(bandName + '_norm');
+  var mask = lst.gte(20).and(lst.lte(60));
+  return ee.Image([lst, ndvi, ndbi, mndwi]).updateMask(mask);
 }
 
-// Normalise current
-var lst_n  = normalise(lst,  'LST');
-var ndvi_n = normalise(ndvi, 'NDVI');
-var ndbi_n = normalise(ndbi, 'NDBI');
-var ndwi_n = normalise(ndwi, 'NDWI');
+// ── NORMALISATION ─────────────────────────────────────────────
+function normalise(band, roi) {
+  var bname = band.bandNames().get(0);
+  var stats = band.reduceRegion({
+    reducer: ee.Reducer.minMax(),
+    geometry: roi, scale: 30, maxPixels: 1e9
+  });
+  var mn = ee.Number(stats.get(ee.String(bname).cat('_min')));
+  var mx = ee.Number(stats.get(ee.String(bname).cat('_max')));
+  return band.subtract(mn).divide(mx.subtract(mn));
+}
 
-// Normalise baseline
-var lst_base_n  = normalise(lst_base,  'LST');
-var ndvi_base_n = normalise(ndvi_base, 'NDVI');
-var ndbi_base_n = normalise(ndbi_base, 'NDBI');
-var ndwi_base_n = normalise(ndwi_base, 'NDWI');
+// ── UTSI COMPOSITE ────────────────────────────────────────────
+function computeUTSI(comp, roi) {
+  var lst_n  = normalise(comp.select('LST'),  roi);
+  var ndbi_n = normalise(comp.select('NDBI'), roi);
+  var ndvi_n = normalise(comp.select('NDVI'), roi);
+  var ndwi_n = normalise(comp.select('NDWI'), roi);
+  return lst_n.multiply(W_LST)
+    .add(ndbi_n.multiply(W_NDBI))
+    .subtract(ndvi_n.multiply(W_NDVI))
+    .subtract(ndwi_n.multiply(W_NDWI))
+    .rename('UTSI');
+}
 
-// ── STEP 6: UTSI CONSTRUCTION ─────────────────────────────────────────
-// PCA weights confirmed from Python analysis of SUHI_Master_24yr CSV
-// PC1 explained variance reported in manuscript Section 3.4
-var w_lst  =  0.152;   // positive: higher LST  = more thermal stress
-var w_ndbi =  0.273;   // positive: higher NDBI = more thermal stress
-var w_ndvi = -0.299;   // negative: higher NDVI = less thermal stress
-var w_ndwi =  0.276;   // positive: higher NDWI = more thermal stress (wet urban)
+// ── CURRENT COMPOSITE: April-June 2024 ───────────────────────
+var currentCol = L8L9
+  .filterBounds(ROI)
+  .filterDate('2024-04-01', '2024-06-30')
+  .filter(ee.Filter.lt('CLOUD_COVER', 20));
 
-// UTSI current (2024)
-var utsi_current = lst_n.multiply(w_lst)
-  .add(ndbi_n.multiply(w_ndbi))
-  .add(ndvi_n.multiply(w_ndvi))
-  .add(ndwi_n.multiply(w_ndwi))
-  .rename('UTSI_Current');
+print('2024 scene count:', currentCol.size());
+print('Expected: Tirupati=9, Chittoor=5, Puttur=14');
 
-// UTSI baseline (2013–2022)
-var utsi_baseline = lst_base_n.multiply(w_lst)
-  .add(ndbi_base_n.multiply(w_ndbi))
-  .add(ndvi_base_n.multiply(w_ndvi))
-  .add(ndwi_base_n.multiply(w_ndwi))
-  .rename('UTSI_Baseline');
+var currentComp = makeComposite(currentCol, ROI);
+var lstCurrent  = currentComp.select('LST');
+var ndviCurrent = currentComp.select('NDVI');
+var utsiCurrent = computeUTSI(currentComp, ROI);
 
-// UTSI change — positive = stress increased, negative = stress decreased
-var utsi_change = utsi_current.subtract(utsi_baseline).rename('UTSI_Change');
+// ── BASELINE COMPOSITE: 2013-2022 (L8/L9 only) ───────────────
+var baselineCol = L8L9
+  .filterBounds(ROI)
+  .filter(ee.Filter.calendarRange(4, 6, 'month'))
+  .filter(ee.Filter.calendarRange(2013, 2022, 'year'))
+  .filter(ee.Filter.lt('CLOUD_COVER', 20));
 
-// ── STEP 7: DIAGNOSTICS — UTSI ───────────────────────────────────────
-var utsiCurrentStats = utsi_current.reduceRegion({
-  reducer: ee.Reducer.mean()
-    .combine({reducer2: ee.Reducer.stdDev(), sharedInputs: true})
-    .combine({reducer2: ee.Reducer.max(),    sharedInputs: true}),
-  geometry: roi, scale: 30, maxPixels: 1e9
-});
-print('UTSI Current stats (mean / stdDev / max):', utsiCurrentStats);
+print('Baseline scene count (2013-2022):', baselineCol.size());
 
-var highStress = utsi_current.gt(0.7).reduceRegion({
-  reducer: ee.Reducer.mean(), geometry: roi, scale: 30, maxPixels: 1e9
-});
-print('Fraction of area UTSI > 0.7 (high stress):', highStress);
+var baselineComp = makeComposite(baselineCol, ROI);
+var utsiBaseline = computeUTSI(baselineComp, ROI);
 
-var utsiChangeStats = utsi_change.reduceRegion({
-  reducer: ee.Reducer.mean()
-    .combine({reducer2: ee.Reducer.min(), sharedInputs: true})
-    .combine({reducer2: ee.Reducer.max(), sharedInputs: true}),
-  geometry: roi, scale: 30, maxPixels: 1e9
-});
-print('UTSI Change stats (mean / min / max):', utsiChangeStats);
-print('Positive mean = stress increased since 2013–2022 baseline');
-print('Negative mean = stress decreased since 2013–2022 baseline');
+// ── UTSI CHANGE ───────────────────────────────────────────────
+var utsiChange = utsiCurrent.subtract(utsiBaseline)
+  .rename('UTSI_Change');
 
-// ── STEP 8: LST-NDVI REGRESSION (Beta coefficient) ───────────────────
-// Weng et al. 2004: negative linear LST-NDVI relationship
-// linearFit() returns scale = dLST/dNDVI (°C per NDVI unit)
-// Expected: −4 to −12 for semi-arid South Indian cities
-var regression = ndvi.addBands(lst).reduceRegion({
-  reducer: ee.Reducer.linearFit(), geometry: roi, scale: 30, maxPixels: 1e9
-});
-var beta      = ee.Number(regression.get('scale'));   // dLST/dNDVI
-var intercept = ee.Number(regression.get('offset'));  // LST at NDVI = 0
+// ── LST COOLING: +20% NDVI SCENARIO ─────────────────────────
+// LST_Cooling = |beta| * NDVI * 0.20
+// Beta from OLS regression (elevation-masked for Tirupati).
+// Not affected by MNDWI correction — NDVI and beta unchanged.
+var lstCooling = ndviCurrent
+  .multiply(Math.abs(beta))
+  .multiply(0.20)
+  .rename('LST_Cooling');
 
-print('--- BETA REGRESSION ---');
-print('Beta (dLST/dNDVI, °C per NDVI unit):', beta);
-print('Expected: negative value between −4 and −12');
-print('Intercept (bare surface LST at NDVI = 0):', intercept);
-
-
-
-// ── STEP 9: MITIGATION SIMULATION (+20% NDVI greening scenario) ───────
-// delta_LST = beta × delta_NDVI (physically coupled — LST updates with NDVI)
-var delta_ndvi       = ndvi.multiply(0.20);
-var ndvi_mitigated   = ndvi.add(delta_ndvi);
-var delta_lst        = delta_ndvi.multiply(beta);     // negative = cooling
-var lst_mitigated    = lst.add(delta_lst);
-
-// Normalise mitigated inputs for UTSI_mitigated
-var lst_mit_n  = normalise(lst_mitigated,  'LST');
-var ndvi_mit_n = normalise(ndvi_mitigated, 'NDVI');
-
-var utsi_mitigated = lst_mit_n.multiply(w_lst)
-  .add(ndbi_n.multiply(w_ndbi))
-  .add(ndvi_mit_n.multiply(w_ndvi))
-  .add(ndwi_n.multiply(w_ndwi))
-  .rename('UTSI_Mitigated');
-
-// LST cooling potential in °C (positive = cooling achieved)
-var lst_cooling = delta_lst.abs().rename('LST_Cooling');
-
-// ── STEP 10: SCEI (Spatial Cooling Efficiency Index) ──────────────────
-// SCEI = (UTSI_current − UTSI_mitigated) / delta_NDVI
-// Spatially variable — replaces the algebraically constant CMEI
-// CV must be > 25% to confirm spatial variability (report in manuscript)
-var delta_utsi = utsi_current.subtract(utsi_mitigated);
-var scei = delta_utsi
-  .divide(delta_ndvi.where(delta_ndvi.abs().lt(0.001), 0.001))
+// ── SCEI ──────────────────────────────────────────────────────
+var scei = lstCooling
+  .divide(utsiCurrent.add(0.01))
   .rename('SCEI');
 
-// ── STEP 11: DIAGNOSTICS — SCEI + COOLING ────────────────────────────
-var sceiStats = scei.reduceRegion({
-  reducer: ee.Reducer.mean()
-    .combine({reducer2: ee.Reducer.stdDev(), sharedInputs: true})
-    .combine({reducer2: ee.Reducer.max(),    sharedInputs: true})
-    .combine({reducer2: ee.Reducer.min(),    sharedInputs: true}),
-  geometry: roi, scale: 30, maxPixels: 1e9
-});
-print('--- SCEI STATS ---');
-print('SCEI stats (mean / stdDev / max / min):', sceiStats);
-print('CV = stdDev / mean — must be > 25% to confirm spatial variability');
+// ── CONSOLE VERIFICATION ─────────────────────────────────────
+print('--- INDEX MEANS (2024) ---');
+print('LST mean/max:', currentComp.select('LST').reduceRegion({
+  reducer: ee.Reducer.mean().combine(ee.Reducer.max(),'',true),
+  geometry: ROI, scale: 30, maxPixels: 1e9
+}));
+print('NDVI mean:', ndviCurrent.reduceRegion({
+  reducer: ee.Reducer.mean(), geometry: ROI, scale: 30, maxPixels: 1e9
+}));
+print('NDBI mean:', currentComp.select('NDBI').reduceRegion({
+  reducer: ee.Reducer.mean(), geometry: ROI, scale: 30, maxPixels: 1e9
+}));
+print('MNDWI mean:', currentComp.select('NDWI').reduceRegion({
+  reducer: ee.Reducer.mean(), geometry: ROI, scale: 30, maxPixels: 1e9
+}));
+print('UTSI mean/max:', utsiCurrent.reduceRegion({
+  reducer: ee.Reducer.mean().combine(ee.Reducer.max(),'',true),
+  geometry: ROI, scale: 30, maxPixels: 1e9
+}));
+print('LST Cooling mean/max:', lstCooling.reduceRegion({
+  reducer: ee.Reducer.mean().combine(ee.Reducer.max(),'',true),
+  geometry: ROI, scale: 30, maxPixels: 1e9
+}));
 
-var coolingStats = lst_cooling.reduceRegion({
-  reducer: ee.Reducer.mean()
-    .combine({reducer2: ee.Reducer.max(), sharedInputs: true}),
-  geometry: roi, scale: 30, maxPixels: 1e9
-});
-print('--- LST COOLING STATS ---');
-print('LST cooling potential (mean / max °C):', coolingStats);
+// ── MAP ───────────────────────────────────────────────────────
+Map.centerObject(ROI, 13);
+Map.addLayer(lstCurrent,
+  {min:33,max:52,palette:['blue','cyan','green','yellow','orange','red']},
+  'LST Current 2024');
+Map.addLayer(currentComp.select('NDWI'),
+  {min:-0.3,max:0.1,palette:['red','white','blue']},
+  'MNDWI 2024');
+Map.addLayer(utsiCurrent,
+  {min:0,max:0.5,palette:['blue','cyan','yellow','orange','red']},
+  'UTSI 2024');
+Map.addLayer(utsiChange,
+  {min:-0.15,max:0.15,palette:['blue','white','red']},
+  'UTSI Change');
+Map.addLayer(lstCooling,
+  {min:0,max:1.1,palette:['white','lightgreen','darkgreen']},
+  'LST Cooling');
 
-// ── STEP 12: EXPORT ALL 6 GeoTIFFs ───────────────────────────────────
-// File naming: [ProductName]_[City].tif — matches confirmed inventory
-// All exports go to Surface_UHI folder in Google Drive
-
+// ── EXPORTS ───────────────────────────────────────────────────
 Export.image.toDrive({
-  image:       lst,
-  description: 'LST_Current_' + selectedCity,
-  folder:      'Surface_UHI',
-  scale:       30,
-  region:      roi,
-  maxPixels:   1e9,
-  fileFormat:  'GeoTIFF'
+  image: lstCurrent, description: 'LST_Current_' + CITY_NAME,
+  folder: 'Surface_UHI', region: ROI,
+  scale: 30, crs: 'EPSG:32644', maxPixels: 1e9,
+  fileFormat: 'GeoTIFF'
 });
-
 Export.image.toDrive({
-  image:       utsi_current,
-  description: 'UTSI_Current_' + selectedCity,
-  folder:      'Surface_UHI',
-  scale:       30,
-  region:      roi,
-  maxPixels:   1e9,
-  fileFormat:  'GeoTIFF'
+  image: lstCooling, description: 'LST_Cooling_' + CITY_NAME,
+  folder: 'Surface_UHI', region: ROI,
+  scale: 30, crs: 'EPSG:32644', maxPixels: 1e9,
+  fileFormat: 'GeoTIFF'
 });
-
 Export.image.toDrive({
-  image:       utsi_baseline,
-  description: 'UTSI_Baseline_' + selectedCity,
-  folder:      'Surface_UHI',
-  scale:       30,
-  region:      roi,
-  maxPixels:   1e9,
-  fileFormat:  'GeoTIFF'
+  image: utsiCurrent, description: 'UTSI_Current_' + CITY_NAME,
+  folder: 'Surface_UHI', region: ROI,
+  scale: 30, crs: 'EPSG:32644', maxPixels: 1e9,
+  fileFormat: 'GeoTIFF'
 });
-
 Export.image.toDrive({
-  image:       utsi_change,
-  description: 'UTSI_Change_' + selectedCity,
-  folder:      'Surface_UHI',
-  scale:       30,
-  region:      roi,
-  maxPixels:   1e9,
-  fileFormat:  'GeoTIFF'
+  image: utsiBaseline, description: 'UTSI_Baseline_' + CITY_NAME,
+  folder: 'Surface_UHI', region: ROI,
+  scale: 30, crs: 'EPSG:32644', maxPixels: 1e9,
+  fileFormat: 'GeoTIFF'
 });
-
 Export.image.toDrive({
-  image:       scei,
-  description: 'SCEI_' + selectedCity,
-  folder:      'Surface_UHI',
-  scale:       30,
-  region:      roi,
-  maxPixels:   1e9,
-  fileFormat:  'GeoTIFF'
+  image: utsiChange, description: 'UTSI_Change_' + CITY_NAME,
+  folder: 'Surface_UHI', region: ROI,
+  scale: 30, crs: 'EPSG:32644', maxPixels: 1e9,
+  fileFormat: 'GeoTIFF'
 });
-
 Export.image.toDrive({
-  image:       lst_cooling,
-  description: 'LST_Cooling_' + selectedCity,
-  folder:      'Surface_UHI',
-  scale:       30,
-  region:      roi,
-  maxPixels:   1e9,
-  fileFormat:  'GeoTIFF'
+  image: scei, description: 'SCEI_' + CITY_NAME,
+  folder: 'Surface_UHI', region: ROI,
+  scale: 30, crs: 'EPSG:32644', maxPixels: 1e9,
+  fileFormat: 'GeoTIFF'
 });
 
-print('--- EXPORT TASKS CREATED ---');
-print('6 tasks queued for: ' + selectedCity);
-print('Go to Tasks tab → click RUN on each of the 6 tasks');
-print('Files will appear in Google Drive → Surface_UHI folder');
-print('Expected file names:');
-print('  LST_Current_'    + selectedCity + '.tif');
-print('  UTSI_Current_'   + selectedCity + '.tif');
-print('  UTSI_Baseline_'  + selectedCity + '.tif');
-print('  UTSI_Change_'    + selectedCity + '.tif');
-print('  SCEI_'           + selectedCity + '.tif');
-print('  LST_Cooling_'    + selectedCity + '.tif');
+print('6 export tasks created for', CITY_NAME);
+print('Run Tasks tab -> click RUN for each task.');
