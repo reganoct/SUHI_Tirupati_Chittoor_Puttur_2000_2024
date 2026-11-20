@@ -1,66 +1,19 @@
-# ── Operating System & Editor ─────────────────────────────────────────
-.DS_Store
-Thumbs.db
-Desktop.ini
-*.swp
-*.swo
-*~
-.vscode/
-
-# ── Python / PyQGIS Cache ─────────────────────────────────────────────
+# Python
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-*.egg-info/
-.eggs/
-dist/
-build/
+.ipynb_checkpoints/
 
-# ── QGIS Project Files (keep .qgz, ignore temp/lock) ──────────────────
+# QGIS backups
 *.qgs~
 *.qgz~
-.qgis/
-.qgis3/
 
-# ── Google Earth Engine Cache & Task Files ────────────────────────────
-*.gee_cache/
-*.task/
-*.gee_session/
-
-# ── Heavy Geospatial Outputs (GitHub limit: 100 MB/file) ──────────────
+# Rasters are archived on Zenodo, not in this repository
 *.tif
 *.tiff
-*.img
-*.grd
-*.vrt
-*.shp
-*.shx
-*.dbf
-*.prj
-*.cpg
-*.sbn
-*.sbx
-*.fbn
-*.fbx
-*.ain
-*.aii
-*.ixs
-*.mxs
-*.atx
-*.shp.xml
-*.qix
-*.gdb/
-*.gpkg
-*.mbtiles
-*.pmtiles
+*.tif.aux.xml
 
-# ── Office Temporary Files ────────────────────────────────────────────
-~$*.docx
-~$*.xlsx
-~$*.pptx
-
-# ── Export/Temporary CSVs (keep only verified master tables) ──────────
-*_temp.csv
-*_export_raw.csv
-*_debug.csv
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/

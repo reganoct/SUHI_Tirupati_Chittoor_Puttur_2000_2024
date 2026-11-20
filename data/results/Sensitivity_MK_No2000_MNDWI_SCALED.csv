@@ -1,0 +1,4 @@
+city,variable,lb_pvalue,autocorr,method,MK_tau,MK_pvalue,significant,trend_direction,sens_slope,sens_intercept,n_years
+Chittoor,LST_excl2000,0.2737,False,Original MK,-0.2754,0.0628,No,no trend,-0.180741,46.0999,24
+Puttur,LST_excl2000,0.7988,False,Original MK,-0.3188,0.0309,Yes,decreasing,-0.233591,45.5173,24
+Tirupati,LST_excl2000,0.699,False,Original MK,-0.1542,0.3156,No,no trend,-0.09816,44.2952,23

@@ -1,0 +1,9 @@
+# Python packages used by scripts/python. The scripts were run in Google Colab.
+# The QGIS scripts use the Python bundled with QGIS 3.40 and need nothing from this list.
+numpy
+pandas
+scipy
+scikit-learn
+statsmodels
+pymannkendall
+matplotlib

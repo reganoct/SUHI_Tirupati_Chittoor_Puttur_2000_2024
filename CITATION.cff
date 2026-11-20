@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use this code or data, please cite the paper and this repository."
+title: "Surface thermal dynamics in the Tirupati-Chittoor-Puttur corridor, 2000-2024: code and data"
+type: software
+version: 1.0.0
+date-released: 2026-11-20
+license: MIT
+repository-code: "https://github.com/reganoct/SUHI_Tirupati_Chittoor_Puttur_2000_2024"
+keywords:
+  - land surface temperature
+  - Landsat
+  - Google Earth Engine
+  - Mann-Kendall
+  - urban heat island
+authors:
+  - given-names: Regan
+    family-names: D
+    email: reganoct@gmail.com
+    affiliation: "Department of Electronics and Communication Engineering, Siddharth Institute of Engineering & Technology, Puttur, Andhra Pradesh, India"
+  - given-names: S.
+    family-names: Vishnu Priyan
+  - given-names: K.
+    family-names: Gunasekaran
+  - given-names: B.
+    family-names: Saroja
+preferred-citation:
+  type: article
+  title: "Surface Thermal Dynamics across a Semi-Arid Secondary-City Corridor in South India: A 24-Year Multi-Index Landsat Analysis with Sensor-Era Trend Assessment"
+  status: submitted
+  journal: "Remote Sensing Applications: Society and Environment"
+  year: 2026
+  authors:
+    - given-names: Regan
+      family-names: D
+    - given-names: S.
+      family-names: Vishnu Priyan
+    - given-names: K.
+      family-names: Gunasekaran
+    - given-names: B.
+      family-names: Saroja

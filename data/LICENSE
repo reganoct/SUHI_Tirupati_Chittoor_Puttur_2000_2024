@@ -1,0 +1,11 @@
+The data files in this folder are licensed under the Creative Commons
+Attribution 4.0 International licence (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+You may share and adapt them for any purpose, provided you give appropriate
+credit by citing the paper and this repository (see CITATION.cff).
+
+They are derived from Landsat Collection 2 Level-2 (USGS), MODIS MOD11A1
+v6.1 (NASA LP DAAC), Sentinel-2 (Copernicus), SRTM (NASA/USGS) and ESA
+WorldCover v200 (ESA WorldCover project 2021, CC BY 4.0), all accessed
+through Google Earth Engine.
