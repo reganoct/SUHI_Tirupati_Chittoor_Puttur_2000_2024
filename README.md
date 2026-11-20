@@ -49,7 +49,7 @@ Two things to know when reading it:
 
 Tirupati has no 2013 rows: the April–June 2013 composite has no pixels inside the 20–60 °C range (see `scripts/gee/02_quality_checks/02a`). The Tirupati series therefore has 24 years and the other two have 25.
 
-The GeoTIFF outputs used for the maps (UTSI, cooling, NDVI/NDBI change, true colour, land cover) are too large for this repository and are archived on Zenodo with the release. All input imagery comes from public archives through Earth Engine:
+The GeoTIFF outputs used for the maps (land cover, UTSI, NDVI/NDBI change, cooling, true colour) are archived separately on Zenodo: [doi:10.5281/zenodo.24398106](https://doi.org/10.5281/zenodo.24398106). Version 1.0.0 of this repository is archived at [doi:10.5281/zenodo.24397781](https://doi.org/10.5281/zenodo.24397781). All input imagery comes from public archives through Earth Engine:
 
 | Data | Earth Engine collection |
 |---|---|
@@ -67,7 +67,7 @@ Figure 1 also needs national and state boundary shapefiles for India. These are 
 
 **Python.** The scripts were run in Google Colab with Drive mounted, reading from and writing to `MyDrive/SUHI_outputs`. To run them elsewhere, change the `FOLDER` (or `MASTER` / `OUT`) path near the top of each script. Scripts 04, 08, 09, 11 and 12 and the Figure 2 and 3 scripts first recompute published values (Table 3 or the PCA weights) and stop if these do not match.
 
-**QGIS.** The map scripts were run in QGIS 3.40 (Plugins > Python Console > Show Editor > open the file > Run). They read GeoTIFFs from `~/SUHI_outputs/GeoTiffs`; change `BASE` in the CONFIG block if your folder is elsewhere.
+**QGIS.** The map scripts were run in QGIS 3.40 (Plugins > Python Console > Show Editor > open the file > Run). They read GeoTIFFs from `~/SUHI_outputs/GeoTiffs`, except Figure 1, which reads the `Fig1_LULC_*` rasters and the boundary shapefiles (`data/shapefiles` and the India boundary files) from `~/SUHI_outputs`. Change `BASE` (or `BASE_DIR`) in the CONFIG block if your folder is elsewhere.
 
 A full rerun goes in this order:
 
