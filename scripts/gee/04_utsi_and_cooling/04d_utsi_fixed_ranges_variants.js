@@ -7,8 +7,9 @@
 //           alternative formulations (V1-V5) for sensitivity.
 // Ranges  : LST 20.01-58.58 C, NDVI -0.229-0.964, NDBI -0.716-0.309,
 //           MNDWI -0.972-0.606
-// Output  : Console statistics for all variants; UTSI_V0_Current_<City>_FIXED
-//           and UTSI_V0_Change_<City>_FIXED rasters (Drive export).
+// Output  : Console statistics for all variants; 2024 index means for all
+//           three regions (Table 5); UTSI_V0_Current_<City>_FIXED and
+//           UTSI_V0_Change_<City>_FIXED rasters (Drive export).
 // Used in : Table 5, Figures 4 and 5, Supplementary Table S7
 // Run     : Once per city (edit the CONFIG block).
 // ==========================================================================
@@ -157,6 +158,34 @@ variants.forEach(function(v) {
   print('  2024 mean / max:', curStats);
   print('  baseline mean (2013-2022):', baseStats);
   print('  change (2024 - baseline):', chgStats);
+});
+
+// ── 2024 index means for Table 5, all three regions ─────────────────────
+// Same collection, composite, scaling and 20-60 C mask as above. Runs for
+// all three regions whatever CITY_NAME is set to. LST should reproduce the
+// Table 5 values exactly (it does not depend on reflectance scaling) and
+// serves as a check that the composite is the same one.
+var ROIS_T5 = {
+  Tirupati: ee.Geometry.Rectangle([79.3727, 13.5836, 79.4657, 13.6740]),
+  Chittoor: ee.Geometry.Rectangle([79.0538, 13.1720, 79.1468, 13.2624]),
+  Puttur:   ee.Geometry.Rectangle([79.5012, 13.3976, 79.5942, 13.4880])
+};
+
+print('');
+print('=== 2024 index means (scaled reflectance), Table 5 ===');
+Object.keys(ROIS_T5).forEach(function(name) {
+  var roi = ROIS_T5[name];
+  var col = L8L9.filterBounds(roi)
+    .filterDate('2024-04-01', '2024-06-30')
+    .filter(ee.Filter.lt('CLOUD_COVER', 20));
+  var comp = makeComposite(col, roi);
+  var means = comp.reduceRegion({
+    reducer: ee.Reducer.mean()
+      .combine({reducer2: ee.Reducer.count(), sharedInputs: true}),
+    geometry: roi, scale: 30, maxPixels: 1e9
+  });
+  print(name + ' - scenes:', col.size());
+  print(name + ' - means and valid pixel counts (NDWI = MNDWI):', means);
 });
 
 // ── Export V0 rasters only (replace Fig 4 and Fig 5 inputs) ──────────

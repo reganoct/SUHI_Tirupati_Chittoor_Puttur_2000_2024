@@ -2,8 +2,11 @@
 // 07b_figS3_ndvi_ndbi_2024.js
 // Surface thermal dynamics, Tirupati-Chittoor-Puttur corridor (Landsat, April-June 2000-2024)
 // --------------------------------------------------------------------------
-// Purpose : April-June 2024 NDVI and NDBI composites (absolute values) on
-//           the same settings as 04a.
+// Purpose : April-June 2024 NDVI and NDBI composites (absolute values).
+//           Same scenes and reflectance scaling as 04a, but indices are
+//           computed per scene and then median-composited, with no LST
+//           mask (as in 05a / Table 6). Regional means therefore differ
+//           slightly from the 04a/04d composite used in Table 5.
 // Output  : <City>_NDVI_2024_SCALED and <City>_NDBI_2024_SCALED rasters
 //           (Drive export).
 // Used in : Supplementary Figure S3
